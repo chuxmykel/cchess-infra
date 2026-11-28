@@ -114,7 +114,7 @@ the first store build:
      jq -r .accessToken > /tmp/t
    curl -s -X PATCH https://api.chux.dev/users/me -H "Authorization: Bearer $(cat /tmp/t)" \
      -H 'Content-Type: application/json' -d '{"displayName":"House bot (blitz)","bio":"A computer opponent."}'
-   docker compose exec api curl -s -X POST localhost:3000/internal/users/housebot_blitz/bot
+   docker compose exec api node -e "fetch('http://127.0.0.1:3000/internal/users/housebot_blitz/bot', { method: 'POST' }).then((r) => console.log(r.status))"
    ```
    Then `COMPOSE_PROFILES=bots`, `HOUSE_BOTS` (one `username:time:mode:level`
    each: rated ones for accounts, a casual one for guests - as many as you
