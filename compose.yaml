@@ -71,9 +71,8 @@ services:
       retries: 10
     logging: *logging
 
-  # Applies pending migrations, then exits - the api starts only once it has.
-  # The api still runs them on boot too (migrationsRun), which finds nothing
-  # left to do; this lets that come off without changing anything here.
+  # Applies pending migrations, then exits - the api starts only once it has,
+  # and never runs them itself.
   migrate:
     <<: *api
     restart: 'no'
