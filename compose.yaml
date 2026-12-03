@@ -112,6 +112,7 @@ services:
       BACKUP_KEEP: ${BACKUP_KEEP:-7}
       RESTORE_DRILL_DAY: ${RESTORE_DRILL_DAY-1}
       RCLONE_REMOTE: ${RCLONE_REMOTE:-}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
     env_file: ${ENV_FILE:-.env}
     volumes:
       - backups:/backups
