@@ -163,11 +163,19 @@ the top, Prometheus.
 
 Grafana sends them through Resend's SMTP server, like the api's email:
 
-1. In Resend: API Keys > Create, with sending access only.
-2. In `.env`: `SMTP_PASSWORD` the key, `SMTP_FROM` an address on your
-   verified domain (`alerts@mail.chux.dev`), `ALERT_EMAIL` where they go.
+1. In Resend: API Keys > Create, with sending access only - for your
+   verified domain if you have one.
+2. In `.env`: `SMTP_ENABLED=true`, `SMTP_PASSWORD` the key, `SMTP_FROM` an
+   address on your verified domain (`alerts@mail.chux.dev`), `ALERT_EMAIL`
+   where they go.
 3. Restart the stack. Then in Grafana, Alerting > Contact points > email >
    Test.
+
+No domain verified in Resend yet? It still sends, from
+`onboarding@resend.dev` and only to the address your Resend account is
+registered with: `SMTP_FROM=onboarding@resend.dev`, `ALERT_EMAIL` that
+address. Switch `SMTP_FROM` once the domain is verified (the main README's
+going-live item 2, which the api's own email needs anyway).
 
 ### 5. Who watches the watchers: healthchecks.io and UptimeRobot
 
@@ -228,6 +236,11 @@ test server stops reporting.
       app), so every container comes back on the new tunnel.
 - [ ] `GRAFANA_URL` is the address you open Grafana at, for the links in
       alert emails.
+- [ ] Alert emails from your own domain, once it's verified in Resend (the
+      main README's going-live item 2): a key for that domain as
+      `SMTP_PASSWORD`, `SMTP_FROM` an address on it - not
+      `onboarding@resend.dev` (step 4) - and `ALERT_EMAIL` any address you
+      like.
 
 **The VM's settings and deploy:**
 
