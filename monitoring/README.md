@@ -6,8 +6,8 @@ alert, run on a machine at home with Docker. The server only
 collects and sends, with Grafana Alloy, over a WireGuard tunnel.
 
 ```
-cchess server (DigitalOcean)                       home (Docker)
-──────────────────────────                         ─────────────
+cchess server (a VM)                               home (Docker)
+────────────────────                               ─────────────
 api ──OTLP──▶ alloy ─┐                          ┌─▶ prometheus :9090  metrics
 server stats ──────▶ │ ══ WireGuard 10.88.0.1 ══▶ ├─▶ loki       :3100  logs
 container logs ────▶ │    (home dials out)  .2  └─▶ tempo      :4318  traces
@@ -31,12 +31,11 @@ postgres stats ────▶ ┘                               grafana    :300
 **What it costs:**
 
 - **The server:** Alloy takes 50-80 MiB, and the api's telemetry a few
-  tens more. On a replica of the $4 droplet (512 MiB, one vCPU), a burst
-  load test lost about a third of its moves a second with monitoring on,
-  waited twice as long for each move, and couldn't start 400 games at once
-  (it could without). Real play is far gentler than that burst, so 512 MiB
-  works for a small player base; the 1 GB droplet ($6) gives the headroom
-  back.
+  tens more. On a 512 MiB, one-vCPU VM, a burst load test lost about a
+  third of its moves a second with monitoring on, waited twice as long for
+  each move, and couldn't start 400 games at once (it could without). Real
+  play is far gentler than that burst, so 512 MiB works for a small player
+  base; a 1 GB VM gives the headroom back.
 - **Home:** about 1 GB of memory (Grafana 450 MiB, Tempo 200, Prometheus,
   Loki 100 each) and, at a few thousand series, a few GB of disk a year.
   Metrics are kept 180 days (or 20 GB), logs 30 days, traces 14.
@@ -91,7 +90,8 @@ sudo systemctl enable --now wg-quick@wg0
 Only the home end can talk over it - `AllowedIPs` - and only to the ports
 its stack receives on (`wireguard/wg0.conf.example`'s `PostUp`).
 
-If you use DigitalOcean's cloud firewall too, allow UDP 51820 in there.
+If your provider has a cloud firewall in front of the VM too, allow UDP
+51820 in there.
 
 ### 3. The home stack
 
@@ -163,9 +163,9 @@ still work when either is down. All free.
 
 ### 6. Turn it on on the server
 
-1. Optional: resize the droplet to 1 GB for the headroom monitoring takes
-   (see "What it costs"; DigitalOcean > Resize, CPU and RAM only, so you
-   can go back): a reboot, a minute or so - do it between games.
+1. Optional: resize the VM to 1 GB for the headroom monitoring takes (see
+   "What it costs"; at your provider, CPU and RAM only if it offers that,
+   so you can go back): usually a reboot - do it between games.
 2. Add to the server's `.env` (`scripts/secrets.sh edit <server>`):
    ```sh
    COMPOSE_PROFILES=monitoring     # with bots: COMPOSE_PROFILES=bots,monitoring
@@ -177,6 +177,53 @@ still work when either is down. All free.
 3. `scripts/deploy.sh deploy@<server>`.
 
 Within a minute, Grafana's `cchess overview` fills in.
+
+## Going live
+
+Moving monitoring from a test server to the production VM, in order. The
+tunnel joins home to one server at a time: once it points at the VM, the
+test server stops reporting.
+
+**The VM:**
+
+- [ ] A key pair of its own (step 1) - not the test server's.
+- [ ] Its end of the tunnel (step 2), with that private key and home's
+      public key; UDP 51820 open in ufw, and in your provider's cloud
+      firewall if you use one.
+- [ ] Optional: a reserved (static) IP from your provider, so the address
+      home dials stays the same if the VM is ever rebuilt.
+- [ ] Optional: the 1 GB size, for the headroom monitoring takes (see "What
+      it costs").
+
+**Home:**
+
+- [ ] In `wireguard/wg0.conf`: `PublicKey` the VM's, `Endpoint` its
+      public IP (or reserved IP) and `:51820`.
+- [ ] The whole stack restarted (`docker compose up -d`, or restarting the
+      app), so every container comes back on the new tunnel.
+- [ ] `GRAFANA_URL` is the address you open Grafana at, for the links in
+      alert emails.
+
+**The VM's settings and deploy:**
+
+- [ ] Its `.env` has step 6's lines, `BACKUP_PING_URL` included
+      (`scripts/secrets.sh edit <server>`).
+- [ ] `scripts/deploy.sh deploy@<server>`.
+
+**Checks:**
+
+- [ ] Home's `wireguard` container is healthy; on the VM, `sudo wg
+      show` has a recent handshake and `curl -s
+      http://10.88.0.2:9090/-/ready` answers.
+- [ ] `cchess overview` fills in, its server panels under the VM's
+      domain; a game played shows up in the game panels, and as a
+      `ws game:move` trace.
+- [ ] Alerting > Alert rules: Watchdog firing, the rest normal; and
+      healthchecks.io's watchdog check getting its pings.
+- [ ] Alert emails: Contact points > email > Test arrives (step 4).
+- [ ] The morning after: healthchecks.io's backup check has its first ping.
+- [ ] UptimeRobot's monitor on `https://<domain>/health` is up, with SSL
+      expiry notifications on (step 5).
 
 ## Learning Grafana with it
 
@@ -213,12 +260,12 @@ A path through it, each step on data you already have:
 problem is past it. Otherwise check the keys are crossed (each end has its
 own private key and the other's public key), the server's IP in home's
 `wg0.conf`, and UDP 51820 open on the server (`sudo ufw status`, and
-DigitalOcean's firewall if you use one). `docker logs` on the container
+your provider's firewall if you use one). `docker logs` on the container
 says what it tried.
 
 **The server is a VM on the same machine as this stack** (a stand-in for
-the droplet, say): a host often can't reach a VM whose network card is
-attached straight to its own port - `ping` from the host fails while the
+the production VM, say): a host often can't reach a VM whose network card
+is attached straight to its own port - `ping` from the host fails while the
 rest of the network reaches the VM - so the tunnel never comes up. Attach
 the VM to a bridge on the host instead; `Endpoint` in home's `wg0.conf` is
 then the VM's address on your network.
