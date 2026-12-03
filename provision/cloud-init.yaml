@@ -72,10 +72,13 @@ write_files:
   # box only (127.0.0.1), never on the internet - see the header. Docker's
   # own log rotation, for anything run outside compose.yaml. And
   # "live-restore": the containers keep running while Docker itself
-  # restarts - an upgrade of it, say - rather than stopping with it.
+  # restarts - an upgrade of it, say - rather than stopping with it. And
+  # Docker's classic image store, not the containerd one it now starts new
+  # installs on: that keeps every image twice, packed and unpacked, which
+  # on a 10 GB disk is over a gigabyte.
   - path: /etc/docker/daemon.json
     content: |
-      { "ip": "127.0.0.1", "live-restore": true, "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "5" } }
+      { "ip": "127.0.0.1", "live-restore": true, "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "5" }, "features": { "containerd-snapshotter": false } }
 
 runcmd:
   - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
@@ -92,3 +95,5 @@ runcmd:
   - systemctl enable --now fail2ban docker
   - systemctl restart ssh
   - install -d -o deploy -g deploy -m 750 /opt/cchess
+  # The packages' downloads, a few hundred MB, kept for nothing.
+  - apt-get clean

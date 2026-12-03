@@ -1,0 +1,12 @@
+# The dashboards in grafana/dashboards/, in a "cchess" folder. One changed
+# in Grafana can be saved there, but the file wins when Grafana restarts:
+# export it back here (Export > Export as JSON) to keep the change.
+apiVersion: 1
+
+providers:
+  - name: cchess
+    folder: cchess
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

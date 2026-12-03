@@ -54,6 +54,8 @@ To put it on a server, see [Setting up a server](#setting-up-a-server).
 | File | What it does |
 |---|---|
 | `compose.yaml` | The production stack: `caddy`, `postgres`, `migrate` (applies pending migrations on every deploy, then exits), `api`, `backup`, `housebots` (only under the `bots` profile) and `redis` (only under the `cluster` profile) |
+| `alloy/config.alloy` | Monitoring, under the `monitoring` profile: what Alloy collects on the server and sends home ([monitoring/README.md](monitoring/README.md)) |
+| `monitoring/` | The monitoring stack run at home (any machine with Docker): Prometheus, Loki, Tempo and Grafana behind a WireGuard tunnel, its alerts and dashboard, and how to set it up |
 | `caddy/Caddyfile` | HTTPS for `$DOMAIN` (Let's Encrypt, or Caddy's own CA when `CADDY_TLS=internal`), proxying to the api, WebSockets included |
 | `.env.example` | Every setting. The real `.env` lives only on the server |
 | `housebots/` | The house bots' image: cchess's scripted opponent (copied in by `deploy.sh`), one per `HOUSE_BOTS` account |
@@ -129,9 +131,10 @@ the first store build:
    ```sh
    docker compose exec api node dist/puzzles/import/import-puzzles.js --limit 50000
    ```
-6. **Monitoring:** run `scripts/check.sh api.chux.dev` from a cron job, or
-   point an uptime service at `/health` - with the certificate's expiry, if
-   it checks it.
+6. **Monitoring:** point an uptime service at `/health` - with the
+   certificate's expiry, if it checks it (or run `scripts/check.sh
+   api.chux.dev` from a cron job) - and set `BACKUP_PING_URL` (Backups).
+   For metrics, logs, traces and alerts, set up [monitoring/](monitoring/README.md).
 7. **The store forms' URLs:** the privacy policy is
    `https://api.chux.dev/legal/privacy`, the terms `/legal/terms`, and the
    account-deletion page Google asks for `/account/delete`.
@@ -273,6 +276,13 @@ newest `BACKUP_KEEP` dumps in the `backups` volume and copies each one to
 Backups run while the api is up: `pg_dump` reads a consistent snapshot
 without blocking anyone.
 
+To hear when one fails, make a [healthchecks.io](https://healthchecks.io)
+check (period 1 day, grace 2 hours) and put its ping URL in
+`BACKUP_PING_URL`: each night pings it when the backup, and that day's
+restore drill if any, passed, and its `/fail` when either failed.
+healthchecks.io emails you about a failure, and about a night with no ping
+at all.
+
 ```sh
 docker compose exec backup backup.sh                 # one now
 docker compose exec backup ls -l /backups            # what's there
@@ -305,8 +315,8 @@ docker compose logs backup | grep restore-drill      # how the last ones went
 ```
 
 It logs how long the restore took: about how long a real recovery would
-keep the server down. Nothing alerts you when one fails yet, so look at
-the log after the 1st.
+keep the server down. A failed drill pings `BACKUP_PING_URL`'s `/fail`, as
+a failed backup does.
 
 ## Testing
 

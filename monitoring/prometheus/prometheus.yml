@@ -1,0 +1,20 @@
+# Prometheus: the server's metrics arrive by remote write from its Alloy
+# (--web.enable-remote-write-receiver, in compose.yaml), over the tunnel.
+# Prometheus itself scrapes only this stack.
+
+global:
+  scrape_interval: 30s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]
+  - job_name: loki
+    static_configs:
+      - targets: [localhost:3100]
+  - job_name: tempo
+    static_configs:
+      - targets: [localhost:3200]
+  - job_name: grafana
+    static_configs:
+      - targets: [localhost:3000]

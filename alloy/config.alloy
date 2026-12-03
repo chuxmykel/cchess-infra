@@ -1,0 +1,194 @@
+// Grafana Alloy on the server: collects everything there is to see of it
+// and sends it home, to monitoring/'s Prometheus, Loki and Tempo, over the
+// WireGuard tunnel (monitoring/README.md). Nothing is kept or looked at
+// here.
+//
+//   the api's traces and metrics  <- OTLP from cchess-be, on :4318
+//   the server's CPU, memory, disk and network  <- /proc, /sys, /
+//   each container's CPU and memory  <- cAdvisor, over the Docker socket
+//   Postgres  <- its statistics views
+//   every container's logs  <- the Docker socket
+//
+// When the tunnel is down (home internet out), metrics wait in a
+// write-ahead log on the alloy-data volume, for up to 8 hours, and are sent
+// once it's back. Logs are retried, backing off to every 5 minutes, for a
+// few hours - their write-ahead log is still experimental in Alloy. Traces
+// wait in a queue in memory, which rides out a blip; longer, they're
+// dropped.
+
+// MONITORING_HOST, below, is where monitoring/'s stack listens: the far
+// end of the tunnel.
+
+// ---- the api: OTLP in --------------------------------------------------
+
+otelcol.receiver.otlp "api" {
+	http {
+		endpoint = "0.0.0.0:4318"
+	}
+
+	output {
+		metrics = [otelcol.processor.batch.api.input]
+		traces  = [otelcol.processor.batch.api.input]
+	}
+}
+
+otelcol.processor.batch "api" {
+	output {
+		metrics = [otelcol.exporter.prometheus.api.input]
+		traces  = [otelcol.exporter.otlphttp.tempo.input]
+	}
+}
+
+// OTLP metrics to Prometheus's: service.name becomes the job label and
+// service.instance.id (the cluster worker) the instance.
+otelcol.exporter.prometheus "api" {
+	forward_to = [prometheus.remote_write.home.receiver]
+}
+
+otelcol.exporter.otlphttp "tempo" {
+	client {
+		endpoint = "http://" + sys.env("MONITORING_HOST") + ":4318"
+
+		tls {
+			insecure = true
+		}
+	}
+
+	sending_queue {
+		queue_size = 2000
+	}
+}
+
+// ---- the server and its containers --------------------------------------
+
+prometheus.exporter.unix "server" {
+	procfs_path = "/host/proc"
+	sysfs_path  = "/host/sys"
+	rootfs_path = "/host/root"
+
+	// Docker's overlay and the container mounts would show the same disk
+	// over and over: the server's own filesystems are enough.
+	filesystem {
+		mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker/.+|var/snap/.+)($|/)"
+		fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tmpfs|tracefs)$"
+	}
+}
+
+prometheus.scrape "server" {
+	targets         = prometheus.exporter.unix.server.targets
+	forward_to      = [prometheus.relabel.server.receiver]
+	scrape_interval = "30s"
+}
+
+prometheus.exporter.cadvisor "containers" {
+	docker_host      = "unix:///var/run/docker.sock"
+	docker_only      = true
+	storage_duration = "1m"
+	// The per-container numbers that matter on a small box; the rest are
+	// many series for little.
+	enabled_metrics = ["cpu", "memory", "oom_event", "network", "disk"]
+}
+
+prometheus.scrape "containers" {
+	targets         = prometheus.exporter.cadvisor.containers.targets
+	forward_to      = [prometheus.relabel.server.receiver]
+	scrape_interval = "30s"
+}
+
+prometheus.exporter.postgres "db" {
+	data_source_names = ["postgresql://" + sys.env("DB_USERNAME") + ":" + sys.env("DB_PASSWORD") + "@postgres:5432/" + sys.env("DB_NAME") + "?sslmode=disable"]
+}
+
+prometheus.scrape "db" {
+	targets         = prometheus.exporter.postgres.db.targets
+	forward_to      = [prometheus.relabel.server.receiver]
+	scrape_interval = "30s"
+}
+
+// Alloy's own: whether it's keeping up, and what it's dropping.
+prometheus.exporter.self "alloy" { }
+
+prometheus.scrape "alloy" {
+	targets         = prometheus.exporter.self.alloy.targets
+	forward_to      = [prometheus.relabel.server.receiver]
+	scrape_interval = "60s"
+}
+
+// The exporters name their job "integrations/<exporter>", and their
+// instance after Alloy's container: "unix" and the server's name say more,
+// and stay put across deploys.
+prometheus.relabel "server" {
+	forward_to = [prometheus.remote_write.home.receiver]
+
+	rule {
+		source_labels = ["job"]
+		regex         = "integrations/(.+)"
+		target_label  = "job"
+	}
+
+	rule {
+		target_label = "instance"
+		replacement  = sys.env("DOMAIN")
+	}
+}
+
+prometheus.remote_write "home" {
+	endpoint {
+		url = "http://" + sys.env("MONITORING_HOST") + ":9090/api/v1/write"
+	}
+
+	// On every series, so a second server (staging, say) can share the home
+	// stack.
+	external_labels = {
+		server = sys.env("DOMAIN"),
+	}
+
+	wal {
+		// How long to keep what couldn't be sent: the tunnel down that long
+		// loses the oldest of it.
+		max_keepalive_time = "8h"
+	}
+}
+
+// ---- logs ------------------------------------------------------------------
+
+discovery.docker "containers" {
+	host = "unix:///var/run/docker.sock"
+}
+
+// Each container's lines labelled by its Compose service (api, caddy,
+// postgres, ...), not its generated name.
+discovery.relabel "logs" {
+	targets = discovery.docker.containers.targets
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "service"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.*)"
+		target_label  = "container"
+	}
+}
+
+loki.source.docker "containers" {
+	host          = "unix:///var/run/docker.sock"
+	targets       = discovery.docker.containers.targets
+	relabel_rules = discovery.relabel.logs.rules
+	forward_to    = [loki.write.home.receiver]
+}
+
+loki.write "home" {
+	endpoint {
+		url = "http://" + sys.env("MONITORING_HOST") + ":3100/loki/api/v1/push"
+
+		max_backoff_period  = "5m"
+		max_backoff_retries = 60
+	}
+
+	external_labels = {
+		server = sys.env("DOMAIN"),
+	}
+}

@@ -85,7 +85,7 @@ headroom for builds. How far 512 MiB goes is measured below.
 
 ## Test on a $4-droplet replica
 
-*2026-11-14, on a TrueNAS VM matching DigitalOcean's cheapest droplet
+*2026-11-14, on a local VM matching DigitalOcean's cheapest droplet
 ($4/month, $0.00595/hour): 1 vCPU, 512 MiB, a 10 GiB disk, Ubuntu 24.04's
 cloud image booted with our cloud-init on a seed disk, as a droplet boots.*
 
@@ -182,7 +182,7 @@ confirm the gain.
 
 **How this replica differs from a real droplet:**
 
-- **CPU:** the TrueNAS host's CPU is likely faster than DigitalOcean's
+- **CPU:** the VM's host CPU is likely faster than DigitalOcean's
   shared vCPU, so the CPU limit above is probably optimistic. The memory
   limit carries over as measured.
 - **Network:** a LAN has no latency; real players' moves also cross the
@@ -283,7 +283,7 @@ Most important first.
    against a local server. Run against staging, it also covers TLS, real
    latency and reconnects across a deploy.
 6. **Boot cloud-init on a fresh VM before changing it.** Done on the
-   TrueNAS replica, whose zvol snapshots make it repeatable: rolling back to
+   local replica, whose disk snapshots make it repeatable: rolling back to
    `pristine` gives a brand-new box that runs cloud-init again; `provisioned`
    gives one ready to deploy to.
 7. **Test upgrades.** Restore a copy of the production dump, then run the

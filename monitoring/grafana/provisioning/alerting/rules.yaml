@@ -1,0 +1,253 @@
+# The alerts, emailed through contact-points.yaml's policy. Each is a
+# PromQL query (A) and a threshold on it (C). Edit them here, not in
+# Grafana: these files win when it restarts.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: cchess
+    folder: cchess
+    interval: 1m
+    rules:
+      - uid: watchdog
+        title: "Watchdog"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "vector(1)"
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "Always firing: its pings to healthchecks.io say Grafana and its alerting are alive."
+        labels:
+          watchdog: "true"
+      - uid: server-silent
+        title: "Server not reporting"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "count(up{job=\"unix\"} == 1) or vector(0)"
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: "No metrics from the server for 10 minutes: it's down, or its Alloy is, or the WireGuard tunnel (README.md, Troubleshooting)."
+      - uid: api-silent
+        title: "API not reporting"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "count(cchess_sockets_connected{job=\"cchess-be\"}) or vector(0)"
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "No metrics from the api for 5 minutes, while the server's still reporting: the api is down or restarting, or its OTEL_EXPORTER_OTLP_ENDPOINT is unset."
+      - uid: disk-filling
+        title: "Disk over 85% full"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "max(1 - node_filesystem_avail_bytes{job=\"unix\",fstype=~\"ext4|xfs|btrfs\"} / node_filesystem_size_bytes{job=\"unix\",fstype=~\"ext4|xfs|btrfs\"})"
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.85] }
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: "A server disk is {{ humanizePercentage $values.A.Value }} full. Old images are the usual cause: docker image prune."
+      - uid: memory-low
+        title: "Memory under 10% free"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "min(node_memory_MemAvailable_bytes{job=\"unix\"} / node_memory_MemTotal_bytes{job=\"unix\"})"
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [0.1] }
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: "Only {{ humanizePercentage $values.A.Value }} of the server's memory is free."
+      - uid: oom-kill
+        title: "A container ran out of memory"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "sum(increase(container_oom_events_total{job=\"cadvisor\"}[10m])) or vector(0)"
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "The kernel killed a container's process for memory in the last 10 minutes - Grafana's Containers panel shows which."
+      - uid: postgres-down
+        title: "Postgres down"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "min(pg_up{job=\"postgres\"}) or vector(0)"
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        annotations:
+          summary: "Alloy can't reach Postgres."
+      - uid: slow-moves
+        title: "Moves slow"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "histogram_quantile(0.95, sum by (le) (rate(cchess_move_duration_seconds_bucket{job=\"cchess-be\"}[10m])))"
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.5] }
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: "1 move in 20 takes the server over {{ humanizeDuration $values.A.Value }} - bullet players notice."
+      - uid: server-errors
+        title: "API errors over 5%"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "sum(rate(http_server_request_duration_seconds_count{job=\"cchess-be\",http_response_status_code=~\"5..\"}[10m])) / sum(rate(http_server_request_duration_seconds_count{job=\"cchess-be\"}[10m]))"
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.05] }
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: "{{ humanizePercentage $values.A.Value }} of REST requests are failing with a 5xx."
+      - uid: event-loop-busy
+        title: "Event loop lagging"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "max(nodejs_eventloop_delay_p99_seconds{job=\"cchess-be\"})"
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.2] }
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: "The api's event loop is {{ humanizeDuration $values.A.Value }} behind at its worst: every game's moves wait on it."

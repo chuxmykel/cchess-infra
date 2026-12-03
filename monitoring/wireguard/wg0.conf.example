@@ -1,0 +1,24 @@
+# The home end of the tunnel to the cchess server - copy to wg0.conf (git
+# ignores it: it holds a private key) and fill in the three <...> from
+# README.md's "The tunnel". The server's end is /etc/wireguard/wg0.conf
+# there.
+#
+# The whole stack shares this container's network, so 10.88.0.2 is
+# Prometheus's, Loki's and Tempo's address too. PostUp lets the server reach
+# only their receiving ports - not Grafana, not the home machine, not the
+# rest of your network.
+
+[Interface]
+Address = 10.88.0.2/24
+PrivateKey = <this end's private key>
+PostUp = iptables -A INPUT -i %i -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT; iptables -A INPUT -i %i -p tcp -m multiport --dports 9090,3100,4318 -j ACCEPT; iptables -A INPUT -i %i -j DROP; iptables -A FORWARD -i %i -j DROP
+PostDown = iptables -D INPUT -i %i -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT; iptables -D INPUT -i %i -p tcp -m multiport --dports 9090,3100,4318 -j ACCEPT; iptables -D INPUT -i %i -j DROP; iptables -D FORWARD -i %i -j DROP
+
+[Peer]
+# The cchess server.
+PublicKey = <the server's public key>
+Endpoint = <the server's public IP>:51820
+AllowedIPs = 10.88.0.1/32
+# Home is behind NAT: this end dials out and keeps the way open, so the
+# server can send whenever it likes without a port opened at home.
+PersistentKeepalive = 25

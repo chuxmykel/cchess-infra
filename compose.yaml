@@ -112,6 +112,7 @@ services:
       BACKUP_KEEP: ${BACKUP_KEEP:-7}
       RESTORE_DRILL_DAY: ${RESTORE_DRILL_DAY-1}
       RCLONE_REMOTE: ${RCLONE_REMOTE:-}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
     env_file: ${ENV_FILE:-.env}
     volumes:
       - backups:/backups
@@ -137,6 +138,54 @@ services:
         condition: service_healthy
     logging: *logging
 
+  # Monitoring: collects the api's traces and metrics, the server's and
+  # containers', Postgres's and every container's logs, and sends them home
+  # over the WireGuard tunnel (alloy/config.alloy, monitoring/README.md).
+  # Only with COMPOSE_PROFILES=monitoring, MONITORING_HOST and the api's
+  # OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4318 in .env.
+  alloy:
+    image: grafana/alloy:v1.22.0
+    restart: unless-stopped
+    profiles: [monitoring]
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+    # Only what its config reads: not the api's secrets.
+    environment:
+      MONITORING_HOST: ${MONITORING_HOST:-}
+      DOMAIN: ${DOMAIN}
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
+      # Go's garbage collector works harder as it nears this, rather than
+      # the container hitting mem_limit and being killed.
+      GOMEMLIMIT: 120MiB
+    mem_limit: 160m
+    # The server's cgroups, not a private view of its own: cAdvisor reads
+    # every container's CPU and memory from them.
+    cgroup: host
+    volumes:
+      - ./alloy:/etc/alloy:ro
+      - alloy-data:/var/lib/alloy/data
+      # Read-only as a mount, but the Docker API it reaches isn't: Alloy
+      # can do anything Docker can. It needs the socket for the containers'
+      # logs and cAdvisor's numbers, and nothing outside the server's own
+      # network reaches it.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Where cAdvisor finds each container's layers, to match its numbers
+      # to the container.
+      - /var/lib/docker:/var/lib/docker:ro
+      # The server itself, for its CPU, memory, disk and network.
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
   # Only for CLUSTER_WORKERS > 1 (cchess-be's docs/performance.md): start with
   # `docker compose --profile cluster up -d`, and set REDIS_HOST=redis.
   redis:
@@ -150,3 +199,4 @@ volumes:
   caddy-config:
   postgres-data:
   backups:
+  alloy-data:
