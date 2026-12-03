@@ -100,12 +100,14 @@ cp "$app_dir/scripts/opponent.js" "$app_dir/scripts/opponent-ai.js" "$infra_dir/
 # when it changes: Caddy is told to reload it instead, without dropping
 # connections (compose.yaml mounts its folder, so the new file is seen).
 # Alloy's config likewise, where it runs (the monitoring profile): SIGHUP
-# has it read the file again.
+# has it read the file again. Sent from inside the container, not with
+# `docker kill`, which Docker counts as a manual stop whatever the signal:
+# after an unclean reboot, unless-stopped would then leave Alloy down.
 # shellcheck disable=SC2029 # $rev and $remote_dir are meant to expand here
 ssh "$host" "docker tag cchess-be:$rev cchess-be:current &&
   cd $remote_dir && docker compose up -d --build --wait --remove-orphans &&
   docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile &&
-  if [ -n \"\$(docker compose ps -q alloy)\" ]; then docker compose kill -s HUP alloy >/dev/null 2>&1; fi"
+  if [ -n \"\$(docker compose ps -q alloy)\" ]; then docker compose exec -T alloy kill -HUP 1; fi"
 
 # Each image is a few hundred MB, and a small server's disk fills in a few
 # deploys: all but the newest $keep_images go - never the one just deployed,
