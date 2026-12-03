@@ -16,14 +16,27 @@ postgres stats ────▶ ┘                               grafana    :300
 
 **What it gives you:**
 
-- **Dashboards:** `cchess overview` - live games, sockets, seeks, moves a
-  minute and how long they take, REST and query latency, the event loop,
-  the server's CPU, memory and disk, memory by container, Postgres, and the
-  api's warnings and errors.
+- **Dashboards**, each marking the api's starts (deploys, restarts) and
+  maintenance on its graphs:
+  - `cchess overview` - live games, sockets, seeks, moves a minute and how
+    long they take, REST and query latency, the event loop, the server's
+    CPU, memory and disk, memory by container, Postgres, database size, and
+    the api's warnings and errors.
+  - `cchess socket events` - every socket event (a move, a seek, a draw
+    offer): how often, how many fail, how long they take, and the service
+    graph. Tempo makes these metrics from the traces.
+  - `cchess players` - players active in a day, week and month, sign-ups
+    and new guests, games and moves a day by type, rated or casual, how
+    games end, and the busiest hours.
+  - `cchess monitoring pipeline` - whether monitoring itself is working:
+    what the server's Alloy sends home, how far behind it is, what it
+    drops, and the stores at home.
+  - Two by others, fetched by `scripts/fetch-community-dashboards.sh` (step
+    3): Node Exporter Full and PostgreSQL Exporter Quickstart.
 - **Alerts, by email:** server or api not reporting, disk over 85% full,
   memory under 10% free, a container killed for memory, Postgres down,
-  moves slow, REST errors over 5%, event loop lagging
-  (`grafana/provisioning/alerting/rules.yaml`).
+  moves slow, REST errors over 5%, socket events failing over 5%, event
+  loop lagging (`grafana/provisioning/alerting/rules.yaml`).
 - **Traces:** each REST request and each socket event - a move is
   `ws game:move`, with its Postgres transaction and the pushes it sent.
 - **Logs:** every container's, searchable, kept 30 days.
@@ -132,7 +145,19 @@ Check it:
   has answered. If it stays unhealthy, see Troubleshooting.
 - Grafana at `http://<home-server>:3000` (or `GRAFANA_PORT`), as `admin`
   with your password. It already has Prometheus, Loki and Tempo, the
-  dashboard, and the alerts.
+  dashboards, and the alerts.
+
+Optional: two dashboards made by others, too detailed to keep here -
+Node Exporter Full (the server) and PostgreSQL Exporter Quickstart. From
+the folder, on any machine with `curl` (they're downloaded from
+grafana.com, into `grafana/dashboards/community/`, which git ignores):
+
+```sh
+scripts/fetch-community-dashboards.sh
+```
+
+Grafana picks them up within a minute; their data source is a dropdown at
+the top, Prometheus.
 
 ### 4. Alert emails
 
@@ -246,9 +271,10 @@ A path through it, each step on data you already have:
    from any query above. Save, then Export > Export as JSON into
    `grafana/dashboards/` to keep it (the file wins over Grafana's copy on a
    restart).
-5. **Someone else's dashboard:** Dashboards > New > Import, ID `1860`
-   (Node Exporter Full) with the Prometheus data source, is everything
-   about the server in detail.
+5. **Someone else's dashboard:** Node Exporter Full, fetched in step 3,
+   is everything about the server in detail; any other from
+   grafana.com/grafana/dashboards is Dashboards > New > Import, by its ID,
+   with the Prometheus data source.
 6. **An alert of your own:** Alerting > Alert rules > New, from a query;
    then copy it into `grafana/provisioning/alerting/rules.yaml` (Export
    gives the YAML) to keep it.
@@ -278,6 +304,13 @@ alloy` says what it can't send, and where. From the server itself,
 restarted:** the other containers share its network, and lose it when it
 restarts by itself. `docker compose up -d` (or restarting the app), which
 restarts them with it.
+
+**`cchess socket events` is empty, or counts too few, just after the
+stack restarts:** Tempo makes those counts from the traces, and an event's
+count first appears at the number seen so far, with nothing before it for
+Prometheus's `rate()` to measure from. From the next events on they count;
+Tempo then keeps them a week past the last event, so quiet spells don't
+start them over.
 
 **After an outage at home:** the server's Alloy keeps the metrics it
 couldn't send for up to 8 hours and sends them once the tunnel's back; logs
@@ -314,5 +347,6 @@ provision/cloud-init.yaml sets it), and doesn't work on Docker Desktop.
 | `wireguard/wg0.conf.example` | The home end of the tunnel, for `wg0.conf` |
 | `prometheus/`, `loki/`, `tempo/` | Each one's config: retention, ports, storage |
 | `grafana/provisioning/` | Data sources, alert rules, contact points, the dashboard folder |
-| `grafana/dashboards/` | The dashboards, as JSON |
+| `grafana/dashboards/` | The dashboards, as JSON (and `community/`, fetched, not kept here) |
+| `scripts/fetch-community-dashboards.sh` | Downloads the two community dashboards |
 | `../alloy/config.alloy` | The server's side: what's collected and where it goes |

@@ -1,0 +1,491 @@
+{
+  "uid": "cchess-pipeline",
+  "title": "cchess monitoring pipeline",
+  "description": "Whether monitoring itself is working: the server's Alloy getting metrics, logs and traces home over the tunnel, and the stores at home.",
+  "tags": [
+    "cchess"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": [
+      {
+        "name": "Deploys and restarts",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "enable": true,
+        "iconColor": "blue",
+        "expr": "{service=\"api\"} |= `Nest application successfully started`",
+        "target": {
+          "expr": "{service=\"api\"} |= `Nest application successfully started`",
+          "refId": "Anno"
+        },
+        "titleFormat": "api started"
+      },
+      {
+        "name": "Maintenance",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "enable": true,
+        "iconColor": "orange",
+        "expr": "{service=\"api\"} |= `Maintenance ` | json | context=\"MaintenanceService\"",
+        "target": {
+          "expr": "{service=\"api\"} |= `Maintenance ` | json | context=\"MaintenanceService\"",
+          "refId": "Anno"
+        },
+        "textFormat": "{{message}}"
+      }
+    ]
+  },
+  "editable": true,
+  "panels": [
+    {
+      "type": "row",
+      "title": "From the server",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "title": "Metrics delay",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 1
+      },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "time() - max(prometheus_remote_storage_queue_highest_sent_timestamp_seconds{job=\"self\"})",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 120
+              },
+              {
+                "color": "red",
+                "value": 600
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "How far behind the newest metric sent home is. Seconds normally; it climbs while the tunnel or home is down, and Alloy catches up from its buffer (up to 8 hours) once it's back."
+    },
+    {
+      "type": "stat",
+      "title": "Metric samples waiting",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 1
+      },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "sum(prometheus_remote_storage_samples_pending{job=\"self\"})",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "stat",
+      "title": "Log lines not stored, in the range",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 1
+      },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "round(sum(increase(loki_write_dropped_entries_total{job=\"self\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Lines Alloy gave up on. Usually harmless: after the server or Alloy restarts, Alloy reads some lines again that Loki already has, and Loki refuses them ('entry too far behind' in Alloy's log). Lost lines show as the same count with the tunnel or home down - Alloy's log says which."
+    },
+    {
+      "type": "stat",
+      "title": "Alloy's memory",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 1
+      },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "max(container_memory_working_set_bytes{name=~\".*alloy.*\"})",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "It's capped at 160 MiB (compose.yaml), and works harder to stay under 120."
+    },
+    {
+      "type": "timeseries",
+      "title": "Sent home a second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 5
+      },
+      "id": 6,
+      "targets": [
+        {
+          "expr": "sum(rate(prometheus_remote_storage_samples_total{job=\"self\"}[$__rate_interval]))",
+          "legendFormat": "Metric samples",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(loki_write_sent_entries_total{job=\"self\"}[$__rate_interval]))",
+          "legendFormat": "Log lines",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(otelcol_exporter_sent_spans_total{job=\"self\"}[$__rate_interval]))",
+          "legendFormat": "Spans",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "timeseries",
+      "title": "Retried, failed or dropped a second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 5
+      },
+      "id": 7,
+      "targets": [
+        {
+          "expr": "sum(rate(prometheus_remote_storage_samples_retried_total{job=\"self\"}[$__rate_interval]))",
+          "legendFormat": "Metric samples retried",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(prometheus_remote_storage_samples_failed_total{job=\"self\"}[$__rate_interval]))",
+          "legendFormat": "Metric samples failed",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(loki_write_batch_retries_total{job=\"self\"}[$__rate_interval]))",
+          "legendFormat": "Log batches retried",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C"
+        },
+        {
+          "expr": "sum(rate(loki_write_dropped_entries_total{job=\"self\"}[$__rate_interval]))",
+          "legendFormat": "Log lines dropped",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Retries are normal when the tunnel blips; failed and dropped are data lost."
+    },
+    {
+      "type": "row",
+      "title": "At home",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 13
+      },
+      "id": 8,
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Received a second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 14
+      },
+      "id": 9,
+      "targets": [
+        {
+          "expr": "sum(rate(prometheus_tsdb_head_samples_appended_total{job=\"prometheus\"}[$__rate_interval]))",
+          "legendFormat": "Metric samples (Prometheus)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(loki_distributor_lines_received_total{job=\"loki\"}[$__rate_interval]))",
+          "legendFormat": "Log lines (Loki)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(tempo_distributor_spans_received_total{job=\"tempo\"}[$__rate_interval]))",
+          "legendFormat": "Spans (Tempo)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "timeseries",
+      "title": "Prometheus's disk",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 14
+      },
+      "id": 10,
+      "targets": [
+        {
+          "expr": "sum(prometheus_tsdb_storage_blocks_bytes{job=\"prometheus\"}) + sum(prometheus_tsdb_wal_storage_size_bytes{job=\"prometheus\"})",
+          "legendFormat": "Used",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Kept 180 days or 20 GB, whichever comes first (METRICS_RETENTION, METRICS_RETENTION_SIZE)."
+    },
+    {
+      "type": "timeseries",
+      "title": "Series in Prometheus",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 14
+      },
+      "id": 11,
+      "targets": [
+        {
+          "expr": "sum(prometheus_tsdb_head_series{job=\"prometheus\"})",
+          "legendFormat": "Series",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Each distinct metric and label set. A sudden jump usually means a label with too many values."
+    }
+  ]
+}

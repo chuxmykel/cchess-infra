@@ -30,3 +30,29 @@ storage:
 
 usage_report:
   reporting_enabled: false
+
+# Metrics made from the traces, written into Prometheus beside the rest:
+# each kind of span's rate, errors and duration - every socket event
+# (`ws game:move`, `ws matchmaking:seek`) included, which nothing else
+# measures - and the service graph, which calls which. The dashboard
+# "cchess socket events" and an alert are built on them.
+metrics_generator:
+  registry:
+    external_labels:
+      source: tempo
+    # A count appears the first time its event happens, already at the
+    # number seen, with no 0 before it - and Prometheus's rate() and
+    # increase() count nothing until the next reading. Kept a week after the
+    # last event (rather than 15 minutes), so a quiet spell doesn't start
+    # them over; only the first events after Tempo restarts go uncounted.
+    stale_duration: 168h
+  storage:
+    path: /var/tempo/generator/wal
+    remote_write:
+      - url: http://localhost:9090/api/v1/write
+        send_exemplars: true
+
+overrides:
+  defaults:
+    metrics_generator:
+      processors: [service-graphs, span-metrics]

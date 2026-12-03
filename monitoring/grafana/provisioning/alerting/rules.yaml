@@ -227,6 +227,33 @@ groups:
         for: 10m
         annotations:
           summary: "{{ humanizePercentage $values.A.Value }} of REST requests are failing with a 5xx."
+      - uid: socket-errors
+        title: "Socket events failing over 5%"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Tempo's span metrics (tempo.yaml's metrics_generator); and
+              # only with 20 events or more in the 10 minutes, so a quiet
+              # spell's one refused move doesn't page anyone.
+              expr: "(sum(rate(traces_spanmetrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",span_name=~\"ws .*\",status_code=\"STATUS_CODE_ERROR\"}[10m])) or vector(0)) / sum(rate(traces_spanmetrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",span_name=~\"ws .*\"}[10m])) and on() sum(increase(traces_spanmetrics_calls_total{span_kind=\"SPAN_KIND_SERVER\",span_name=~\"ws .*\"}[10m])) >= 20"
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.05] }
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: "{{ humanizePercentage $values.A.Value }} of socket events (moves, seeks, offers) are failing - the cchess socket events dashboard says which."
       - uid: event-loop-busy
         title: "Event loop lagging"
         condition: C

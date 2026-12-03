@@ -10,3 +10,5 @@ housebots/opponent.js
 housebots/opponent-ai.js
 # The home end of the monitoring tunnel: it holds a private key.
 monitoring/wireguard/wg0.conf
+# Dashboards by others, fetched by monitoring/scripts/fetch-community-dashboards.sh.
+monitoring/grafana/dashboards/community/
