@@ -1,0 +1,40 @@
+# Where alerts go: email (ALERT_EMAIL, through the SMTP server in .env),
+# and the watchdog's ping to healthchecks.io (WATCHDOG_URL). Grafana reads
+# both from its environment (compose.yaml).
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: email
+    receivers:
+      - uid: email
+        type: email
+        settings:
+          addresses: $ALERT_EMAIL
+          singleEmail: true
+
+  - orgId: 1
+    name: watchdog
+    receivers:
+      - uid: watchdog
+        type: webhook
+        settings:
+          url: $WATCHDOG_URL
+          httpMethod: POST
+
+policies:
+  - orgId: 1
+    receiver: email
+    group_by: [grafana_folder, alertname]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h
+    routes:
+      # The watchdog fires always: its notification, repeated every 5
+      # minutes, is the "still alive" ping. Never emailed.
+      - receiver: watchdog
+        object_matchers:
+          - ['watchdog', '=', 'true']
+        group_wait: 0s
+        group_interval: 1m
+        repeat_interval: 5m

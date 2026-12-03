@@ -95,14 +95,17 @@ fi
 # The house bots' image is built on the server, like the backup's, from the
 # scripted opponent in a cchess checkout - copied in here first.
 cp "$app_dir/scripts/opponent.js" "$app_dir/scripts/opponent-ai.js" "$infra_dir/housebots/"
-(cd "$infra_dir" && rsync -a --relative compose.yaml caddy backup housebots "$host:$remote_dir/")
+(cd "$infra_dir" && rsync -a --relative compose.yaml caddy backup housebots alloy "$host:$remote_dir/")
 # The Caddyfile is mounted, not built in, so compose sees nothing to restart
 # when it changes: Caddy is told to reload it instead, without dropping
 # connections (compose.yaml mounts its folder, so the new file is seen).
+# Alloy's config likewise, where it runs (the monitoring profile): SIGHUP
+# has it read the file again.
 # shellcheck disable=SC2029 # $rev and $remote_dir are meant to expand here
 ssh "$host" "docker tag cchess-be:$rev cchess-be:current &&
   cd $remote_dir && docker compose up -d --build --wait --remove-orphans &&
-  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile"
+  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile &&
+  if [ -n \"\$(docker compose ps -q alloy)\" ]; then docker compose kill -s HUP alloy >/dev/null 2>&1; fi"
 
 # Each image is a few hundred MB, and a small server's disk fills in a few
 # deploys: all but the newest $keep_images go - never the one just deployed,

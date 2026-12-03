@@ -1,0 +1,122 @@
+# The monitoring stack, run at home (any machine with
+# Docker): Prometheus for metrics, Loki for logs, Tempo for traces, Grafana
+# to look at them and to alert. The cchess server's Alloy sends to it over
+# a WireGuard tunnel, which this stack's own wireguard container holds -
+# see README.md for setting it all up.
+#
+# Every service shares the wireguard container's network, so they reach
+# each other on localhost, and the server reaches them on 10.88.0.2. Your
+# own network reaches Grafana (3000) and Prometheus (9090) through the ports
+# published here.
+
+name: cchess-monitoring
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+x-shared-network: &shared-network
+  network_mode: service:wireguard
+  depends_on:
+    wireguard:
+      condition: service_started
+      # Sharing its network, they lose it when it restarts: restart them
+      # with it.
+      restart: true
+
+services:
+  wireguard:
+    image: lscr.io/linuxserver/wireguard:1.0.20260223
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      - ./wireguard/wg0.conf:/config/wg_confs/wg0.conf:ro
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: '1'
+    # Unhealthy until the server has answered: a tunnel that failed to come
+    # up leaves the container running, with only its log to say so.
+    healthcheck:
+      test: ['CMD-SHELL', 'wg show wg0 latest-handshakes | grep -qv "[[:space:]]0$"']
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+    ports:
+      - '${GRAFANA_PORT:-3000}:3000'
+      - '${PROMETHEUS_PORT:-9090}:9090'
+    logging: *logging
+
+  prometheus:
+    <<: *shared-network
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${METRICS_RETENTION:-180d}
+      - --storage.tsdb.retention.size=${METRICS_RETENTION_SIZE:-20GB}
+      # How the server's Alloy sends its metrics.
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    logging: *logging
+
+  loki:
+    <<: *shared-network
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    command: [-config.file=/etc/loki/loki.yaml]
+    volumes:
+      - ./loki:/etc/loki:ro
+      - loki-data:/loki
+    logging: *logging
+
+  tempo:
+    <<: *shared-network
+    image: grafana/tempo:3.1.1
+    restart: unless-stopped
+    command: [-config.file=/etc/tempo/tempo.yaml]
+    # Its volume is root's when Docker makes it; Tempo runs as 10001.
+    user: '0'
+    volumes:
+      - ./tempo:/etc/tempo:ro
+      - tempo-data:/var/tempo
+    logging: *logging
+
+  grafana:
+    <<: *shared-network
+    image: grafana/grafana:13.3.2
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_SERVER_ROOT_URL: ${GRAFANA_URL:-http://localhost:3000}
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      # Alert emails, through any SMTP server - Resend's, with the API key
+      # as the password, is the one the api already uses.
+      GF_SMTP_ENABLED: ${SMTP_ENABLED:-false}
+      GF_SMTP_HOST: ${SMTP_HOST:-smtp.resend.com:465}
+      GF_SMTP_USER: ${SMTP_USER:-resend}
+      GF_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      GF_SMTP_FROM_ADDRESS: ${SMTP_FROM:-alerts@example.com}
+      GF_SMTP_FROM_NAME: cchess monitoring
+      # Read by the provisioned alerting (grafana/provisioning/alerting/).
+      ALERT_EMAIL: ${ALERT_EMAIL:-you@example.com}
+      WATCHDOG_URL: ${WATCHDOG_URL:-http://localhost/no-watchdog}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    logging: *logging
+
+volumes:
+  prometheus-data:
+  loki-data:
+  tempo-data:
+  grafana-data:

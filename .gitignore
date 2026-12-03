@@ -8,3 +8,5 @@ secrets/
 # opponent's two files, never kept here.
 housebots/opponent.js
 housebots/opponent-ai.js
+# The home end of the monitoring tunnel: it holds a private key.
+monitoring/wireguard/wg0.conf

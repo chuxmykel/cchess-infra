@@ -54,6 +54,8 @@ To put it on a server, see [Setting up a server](#setting-up-a-server).
 | File | What it does |
 |---|---|
 | `compose.yaml` | The production stack: `caddy`, `postgres`, `migrate` (applies pending migrations on every deploy, then exits), `api`, `backup`, `housebots` (only under the `bots` profile) and `redis` (only under the `cluster` profile) |
+| `alloy/config.alloy` | Monitoring, under the `monitoring` profile: what Alloy collects on the server and sends home ([monitoring/README.md](monitoring/README.md)) |
+| `monitoring/` | The monitoring stack run at home (any machine with Docker): Prometheus, Loki, Tempo and Grafana behind a WireGuard tunnel, its alerts and dashboard, and how to set it up |
 | `caddy/Caddyfile` | HTTPS for `$DOMAIN` (Let's Encrypt, or Caddy's own CA when `CADDY_TLS=internal`), proxying to the api, WebSockets included |
 | `.env.example` | Every setting. The real `.env` lives only on the server |
 | `housebots/` | The house bots' image: cchess's scripted opponent (copied in by `deploy.sh`), one per `HOUSE_BOTS` account |
@@ -132,6 +134,7 @@ the first store build:
 6. **Monitoring:** point an uptime service at `/health` - with the
    certificate's expiry, if it checks it (or run `scripts/check.sh
    api.chux.dev` from a cron job) - and set `BACKUP_PING_URL` (Backups).
+   For metrics, logs, traces and alerts, set up [monitoring/](monitoring/README.md).
 7. **The store forms' URLs:** the privacy policy is
    `https://api.chux.dev/legal/privacy`, the terms `/legal/terms`, and the
    account-deletion page Google asks for `/account/delete`.
