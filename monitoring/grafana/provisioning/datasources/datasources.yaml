@@ -32,5 +32,8 @@ datasources:
         query: '{service="api"}'
       tracesToMetrics:
         datasourceUid: prometheus
+      # The service graph, from tempo.yaml's metrics generator.
+      serviceMap:
+        datasourceUid: prometheus
       nodeGraph:
         enabled: true

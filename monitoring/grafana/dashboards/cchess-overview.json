@@ -785,7 +785,38 @@
     "list": []
   },
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "Deploys and restarts",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "enable": true,
+        "iconColor": "blue",
+        "expr": "{service=\"api\"} |= `Nest application successfully started`",
+        "target": {
+          "expr": "{service=\"api\"} |= `Nest application successfully started`",
+          "refId": "Anno"
+        },
+        "titleFormat": "api started"
+      },
+      {
+        "name": "Maintenance",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "enable": true,
+        "iconColor": "orange",
+        "expr": "{service=\"api\"} |= `Maintenance ` | json | context=\"MaintenanceService\"",
+        "target": {
+          "expr": "{service=\"api\"} |= `Maintenance ` | json | context=\"MaintenanceService\"",
+          "refId": "Anno"
+        },
+        "textFormat": "{{message}}"
+      }
+    ]
   },
   "editable": true
 }
