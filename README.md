@@ -22,9 +22,9 @@ internet ──443/80──▶ caddy ──▶ api (cchess-be) ──▶ postgre
   one host. Spreading it across several would take backend changes
   (cchess-be's README, under Known limitations), and one small server
   holds a few hundred games at once.
-- **Small.** It's tested on a replica of DigitalOcean's smallest
-  droplet (1 vCPU, 512 MiB): 200 simultaneous games under a no-thinking-time stress
-  test, with a median move of 0.6 s.
+- **Small.** It's tested on a VM with 1 vCPU and 512 MiB: 200
+  simultaneous games under a no-thinking-time stress test, with a median
+  move of 0.6 s.
 - **Deploys between games.** A deploy announces maintenance, which stops
   new live games, and restarts once the ones in progress have finished.
   Security updates never reboot or restart Docker by themselves.
@@ -134,7 +134,8 @@ the first store build:
 6. **Monitoring:** point an uptime service at `/health` - with the
    certificate's expiry, if it checks it (or run `scripts/check.sh
    api.chux.dev` from a cron job) - and set `BACKUP_PING_URL` (Backups).
-   For metrics, logs, traces and alerts, set up [monitoring/](monitoring/README.md).
+   For metrics, logs, traces and alerts, set up [monitoring/](monitoring/README.md),
+   and follow its [Going live](monitoring/README.md#going-live) checklist.
 7. **The store forms' URLs:** the privacy policy is
    `https://api.chux.dev/legal/privacy`, the terms `/legal/terms`, and the
    account-deletion page Google asks for `/account/delete`.
