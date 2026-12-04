@@ -39,10 +39,8 @@ print("ok: " + ", ".join(sorted(published)))
 '
 
 echo "== shellcheck"
-docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.10.0 \
-  backup/backup.sh backup/restore.sh backup/restore-drill.sh scripts/gen-secrets.sh scripts/deploy.sh scripts/maintenance.sh scripts/secrets.sh \
-  test/run-local.sh test/run-remote.sh test/static-checks.sh test/e2e-stack.sh \
-  monitoring/scripts/fetch-community-dashboards.sh
+# shellcheck disable=SC2046 # one argument a file; the names have no spaces
+docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.10.0 $(git ls-files '*.sh')
 
 echo "== monitoring configs"
 # Each checked by its own program, in the version compose.yaml runs.

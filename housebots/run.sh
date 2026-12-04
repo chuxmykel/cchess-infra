@@ -1,13 +1,6 @@
 #!/bin/sh
-# Starts one opponent per HOUSE_BOTS entry - username:time:mode[:level],
-# mode "rated" or "casual" (guests can only play casual), level "easy",
-# "medium" or "hard" - HOUSE_BOT_LEVEL (default medium) when left out, e.g.
-#   HOUSE_BOTS=housebot_blitz:5+0:rated:hard,housebot_casual:5+0:casual
-# - each restarted a few seconds after it exits, for as long as this runs.
-# Any number can share a time control: the api never pairs two accounts
-# marked as bots (README, "House bots").
-# Every account signs in with HOUSE_BOT_PASSWORD, and plays with a short
-# pause before each move.
+# One opponent per HOUSE_BOTS entry, username:time:mode[:level], each
+# started again a few seconds after it exits (README, "House bots").
 set -eu
 : "${HOUSE_BOTS:?set HOUSE_BOTS in .env}"
 : "${HOUSE_BOT_PASSWORD:?set HOUSE_BOT_PASSWORD in .env}"
@@ -15,35 +8,56 @@ export BOT_PASSWORD="$HOUSE_BOT_PASSWORD"
 export EXPO_PUBLIC_SERVER_URL="${HOUSE_BOT_SERVER:-http://api:3000}"
 default_level="${HOUSE_BOT_LEVEL:-medium}"
 
-run_bot() {
-  user=$1 time=$2 mode=$3 level=$4
+die() {
+  echo "HOUSE_BOTS: $*" >&2
+  exit 1
+}
+
+entries() {
+  echo "$HOUSE_BOTS" | tr ',' ' '
+}
+
+# Sets user, time, mode and level from one entry.
+read_entry() {
+  IFS=: read -r user time mode level <<EOF
+$1
+EOF
+  mode=${mode:-rated}
+  level=${level:-$default_level}
+}
+
+check_entry() {
+  [ -n "$time" ] || die "$user has no time control"
+  case $mode in
+    rated | casual) ;;
+    *) die "$user's mode is \"$mode\" - rated or casual" ;;
+  esac
+  case $level in
+    easy | medium | hard) ;;
+    *) die "$user's level is \"$level\" - easy, medium or hard" ;;
+  esac
+}
+
+play_forever() {
   casual=
-  [ "$mode" = casual ] && casual=--casual
+  if [ "$mode" = casual ]; then casual=--casual; fi
   while true; do
-    # shellcheck disable=SC2086 # $casual is meant to vanish when empty
+    # shellcheck disable=SC2086 # $casual vanishes when empty
     node opponent.js --user "$user" --time "$time" $casual \
       --level "$level" --delay 800 --games 1000000 || true
     sleep 5
   done
 }
 
-entries=$(echo "$HOUSE_BOTS" | tr ',' '\n')
-
-# Every entry checked first: a mistyped one stops it here, saying which,
-# rather than leaving a bot failing and restarting forever.
-echo "$entries" | while IFS=: read -r user time mode level; do
-  [ -n "$user" ] || continue
-  case "${mode:-rated}" in
-    rated | casual) ;;
-    *) echo "HOUSE_BOTS: $user's mode is \"$mode\" - rated or casual" >&2; exit 1 ;;
-  esac
-  case "${level:-$default_level}" in
-    easy | medium | hard) ;;
-    *) echo "HOUSE_BOTS: $user's level is \"${level:-$default_level}\" - easy, medium or hard" >&2; exit 1 ;;
-  esac
+for entry in $(entries); do
+  read_entry "$entry"
+  check_entry
 done
 
-echo "$entries" | while IFS=: read -r user time mode level; do
-  [ -n "$user" ] && run_bot "$user" "$time" "${mode:-rated}" "${level:-$default_level}" &
+# Started from this shell, not a pipe's subshell, so `wait` waits for them.
+for entry in $(entries); do
+  read_entry "$entry"
+  play_forever &
 done
+trap 'exit 0' INT TERM
 wait

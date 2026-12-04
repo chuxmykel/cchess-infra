@@ -58,7 +58,7 @@ To put it on a server, see [Setting up a server](#setting-up-a-server).
 | `monitoring/` | The monitoring stack run at home (any machine with Docker): Prometheus, Loki, Tempo and Grafana behind a WireGuard tunnel, its alerts and dashboard, and how to set it up |
 | `caddy/Caddyfile` | HTTPS for `$DOMAIN` (Let's Encrypt, or Caddy's own CA when `CADDY_TLS=internal`), proxying to the api, WebSockets included |
 | `.env.example` | Every setting. The real `.env` lives only on the server |
-| `housebots/` | The house bots' image: cchess's scripted opponent (copied in by `deploy.sh`), one per `HOUSE_BOTS` account |
+| `housebots/` | The house bots' image: cchess's scripted opponent (sent from a cchess checkout by `deploy.sh`), one per `HOUSE_BOTS` account |
 | `scripts/check.sh` | Whether the api answers and its certificate has 14+ days left - for a cron job or uptime service |
 | `backup/` | The backup image: `backup.sh` (pg_dump, retention, optional rclone upload), `restore.sh`, `restore-drill.sh` (a monthly test restore) |
 | `provision/cloud-init.yaml` | A fresh Ubuntu 24.04 VPS: deploy user, firewall, updates, Docker |
@@ -155,8 +155,10 @@ The script:
 2. loads it there as `cchess-be:<commit>`;
 3. waits for the live games to finish (below);
 4. retags the image as `cchess-be:current`, copies `compose.yaml`,
-   `caddy/` and `backup/` across, runs
-   `docker compose up -d --wait`, and has Caddy reload its config;
+   `caddy/`, `backup/`, `housebots/` and `alloy/` across (with the
+   scripted opponent from a cchess checkout, `../cchess` or `$CCHESS_DIR`),
+   runs `docker compose up -d --wait`, and has Caddy and Alloy reload their
+   configs;
 5. removes all but the image just deployed and the 3 newest before it
    (`KEEP_IMAGES`), so a small disk doesn't fill up.
 

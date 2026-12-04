@@ -123,7 +123,7 @@ services:
 
   # Computer opponents, so a reviewer or tester always finds a game - each
   # a labelled account, seeking by HOUSE_BOTS (housebots/run.sh). Only with
-  # COMPOSE_PROFILES=bots in .env; deploy.sh copies the opponent in.
+  # COMPOSE_PROFILES=bots in .env; deploy.sh sends the opponent along.
   housebots:
     build: ./housebots
     image: cchess-housebots:local
