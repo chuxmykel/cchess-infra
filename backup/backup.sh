@@ -36,7 +36,7 @@ ping_check() {
 backup_once() {
   name="cchess-$(date -u +%Y%m%dT%H%M%SZ).dump"
   tmp="$BACKUP_DIR/.$name.partial"
-  pg_dump --format=custom --no-owner --file="$tmp"
+  pg_dump --format=custom --no-owner --file="$tmp" || { rm -f "$tmp"; return 1; }
   mv "$tmp" "$BACKUP_DIR/$name"
   log "wrote $name ($(du -h "$BACKUP_DIR/$name" | cut -f1))"
 
@@ -67,9 +67,10 @@ if [ "${1:-}" = "--loop" ]; then
   log "daily at $BACKUP_HOUR:00 UTC, keeping $BACKUP_KEEP"
   while true; do
     sleep "$(seconds_until_next_run)"
-    # A failed run is logged and retried tomorrow rather than ending the loop.
+    # Its own process: sh ignores set -e in a function called with ||, and a
+    # failed pg_dump would be kept as a backup.
     result=""
-    backup_once || { log "FAILED"; result=/fail; }
+    "$0" || { log "FAILED"; result=/fail; }
     if [ -n "$RESTORE_DRILL_DAY" ] && [ "$(date -u +%d | sed "s/^0//")" = "$RESTORE_DRILL_DAY" ]; then
       restore-drill.sh || result=/fail
     fi
